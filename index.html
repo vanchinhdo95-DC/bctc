@@ -155,8 +155,26 @@ td .sub { color: var(--muted); font-size: 12px; display: block; }
 .empty { padding: 28px 8px; text-align: center; color: var(--muted); }
 .errs { font-size: 12.5px; color: var(--ink-2); margin: 0; padding-left: 18px; }
 </style><style>.empty-hint{color:var(--muted)} html,body{margin:0} body{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);-webkit-tap-highlight-color:transparent} .wrap{padding-inline:max(16px,env(safe-area-inset-left))}</style>
-</head><body>
-<div class="wrap" id="app">
+<style>.pin-gate { position:fixed; inset:0; z-index:50; background:var(--bg); display:grid; place-items:center; padding:24px; padding-top:calc(24px + env(safe-area-inset-top)); }
+.pin-card { width:100%; max-width:360px; display:grid; gap:16px; justify-items:center; text-align:center; }
+.pin-card img { width:88px; height:88px; border-radius:22px; }
+.pin-card h1 { font-size:30px; }
+.pin-card p { margin:0; color:var(--ink-2); font-size:15px; }
+.pin-input { width:100%; font:600 30px/1 var(--body); letter-spacing:.35em; text-align:center; padding:14px 0 14px .35em; border:2px solid var(--line); border-radius:14px; background:var(--surface); color:var(--ink); }
+.pin-input:focus { outline:none; border-color:var(--accent); }
+.pin-btn { width:100%; padding:14px; font-size:17px; font-weight:600; border-radius:14px; border:0; background:var(--accent); color:var(--surface); }
+.pin-err { color:var(--bad); font-size:15px; min-height:1.4em; }
+.lock-btn { border:0; background:none; color:var(--muted); font-size:12.5px; padding:0; text-decoration:underline; }</style></head><body>
+<div class="pin-gate" id="pinGate" hidden>
+  <form class="pin-card" id="pinForm" autocomplete="off">
+    <img src="icon-192.png" alt="">
+    <h1>BCTC Công trình</h1>
+    <p>Nhập mã PIN để xem báo cáo.<br>Chỉ cần nhập một lần trên điện thoại này.</p>
+    <input class="pin-input" id="pinInput" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="12" autocomplete="one-time-code" aria-label="Mã PIN">
+    <div class="pin-err" id="pinErr"></div>
+    <button class="pin-btn" id="pinBtn" type="submit">Mở báo cáo</button>
+  </form>
+</div><div class="wrap" id="app">
   <header class="top">
     <div>
       <div class="eyebrow">Báo cáo tài chính công trình</div>
@@ -171,8 +189,8 @@ td .sub { color: var(--muted); font-size: 12px; display: block; }
   <main id="view"></main>
 </div>
 <script>
-var DATA = { projects: [] };
-try { const c = JSON.parse(localStorage.getItem('bctc-data') || 'null'); if (c && c.projects) DATA = c; } catch (e) {}
+var DATA = { projects: [] }; var PIN = '';
+try { PIN = localStorage.getItem('bctc-pin') || ''; const c = JSON.parse(localStorage.getItem('bctc-data') || 'null'); if (PIN && c && c.projects) DATA = c; } catch (e) {}
 const BUCKETS = [
   { key: 'vattu', name: 'Vật tư' }, { key: 'thauphu', name: 'Thầu phụ' }, { key: 'nhancong', name: 'Nhân công' },
   { key: 'may', name: 'Máy & thiết bị' }, { key: 'phucvu', name: 'Phục vụ thi công' }, { key: 'vanchuyen', name: 'Vận chuyển' },
@@ -364,7 +382,7 @@ function drawChart(el, months, thu, range) {
 }
 let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(render, 150); });
 
-const API = 'https://script.google.com/macros/s/AKfycbx_OwV9qintIcR9oP_T2gnqvvatU12LlFAm5Op_kGu3ZP6qPazfOR2JetcYUQK3zEjgCw/exec?format=json';
+const API = 'https://script.google.com/macros/s/AKfycbx_OwV9qintIcR9oP_T2gnqvvatU12LlFAm5Op_kGu3ZP6qPazfOR2JetcYUQK3zEjgCw/exec';
 function projects() { return (DATA && DATA.projects) || []; }
 function setStatus() {
   const el = document.getElementById('status');
@@ -387,13 +405,26 @@ function render() {
   const p = S.open && arr.find(x => x.fileId === S.open);
   if (p) renderProject(v, p); else { S.open = null; renderHome(v, arr); }
 }
+function showGate(msg) {
+  document.getElementById('pinGate').hidden = false;
+  document.getElementById('pinErr').textContent = msg || '';
+  const i = document.getElementById('pinInput'); i.value = ''; setTimeout(() => i.focus(), 50);
+}
+function forget() {
+  PIN = ''; DATA = { projects: [] };
+  try { localStorage.removeItem('bctc-pin'); localStorage.removeItem('bctc-data'); } catch (e) {}
+}
+async function fetchData(pin) {
+  const r = await fetch(API, { method: 'POST', body: JSON.stringify({ pin: pin }), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, cache: 'no-store', redirect: 'follow' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
 async function reload() {
-  if (S.loading) return;
+  if (S.loading || !PIN) return;
   S.loading = true; setStatus();
   try {
-    const r = await fetch(API, { cache: 'no-store' });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const j = await r.json();
+    const j = await fetchData(PIN);
+    if (j && j.error) { S.loading = false; forget(); render(); showGate(j.error === 'locked' ? 'Nhập sai quá nhiều lần. Thử lại sau 10 phút.' : 'Mã PIN đã thay đổi. Vui lòng nhập mã PIN mới.'); return; }
     if (j && Array.isArray(j.projects) && j.projects.length) {
       DATA = j;
       try { localStorage.setItem('bctc-data', JSON.stringify(j)); } catch (e) {}
@@ -402,9 +433,26 @@ async function reload() {
   } catch (e) { S.offline = true; }
   S.loading = false; render();
 }
+document.getElementById('pinForm').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const pin = document.getElementById('pinInput').value.trim();
+  const err = document.getElementById('pinErr'), btn = document.getElementById('pinBtn');
+  if (!/^\d{4,12}$/.test(pin)) { err.textContent = 'Mã PIN chỉ gồm chữ số.'; return; }
+  btn.disabled = true; btn.textContent = 'Đang kiểm tra…'; err.textContent = '';
+  try {
+    const j = await fetchData(pin);
+    if (j && j.error) { err.textContent = j.error === 'locked' ? 'Nhập sai quá nhiều lần. Thử lại sau 10 phút.' : 'Mã PIN không đúng. Vui lòng thử lại.'; }
+    else {
+      PIN = pin; DATA = j;
+      try { localStorage.setItem('bctc-pin', pin); localStorage.setItem('bctc-data', JSON.stringify(j)); } catch (e) {}
+      document.getElementById('pinGate').hidden = true; S.offline = false; render();
+    }
+  } catch (e) { err.textContent = 'Không có mạng. Kết nối mạng rồi thử lại.'; }
+  btn.disabled = false; btn.textContent = 'Mở báo cáo';
+});
 document.getElementById('refresh').onclick = reload;
 render();
-reload();
+if (PIN) reload(); else showGate('');
 setInterval(() => { if (document.visibilityState === 'visible') reload(); }, 5 * 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reload(); });
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
