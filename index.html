@@ -190,7 +190,7 @@ td .sub { color: var(--muted); font-size: 12px; display: block; }
 </div>
 <script>
 var DATA = { projects: [] }; var PIN = '';
-try { PIN = localStorage.getItem('bctc-pin') || ''; const c = JSON.parse(localStorage.getItem('bctc-data') || 'null'); if (PIN && c && c.projects) DATA = c; } catch (e) {}
+try { PIN = localStorage.getItem('bctc-pin') || ''; const c = JSON.parse(localStorage.getItem('bctc-data') || 'null'); if (c && c.projects) DATA = c; } catch (e) {}
 const BUCKETS = [
   { key: 'vattu', name: 'Vật tư' }, { key: 'thauphu', name: 'Thầu phụ' }, { key: 'nhancong', name: 'Nhân công' },
   { key: 'may', name: 'Máy & thiết bị' }, { key: 'phucvu', name: 'Phục vụ thi công' }, { key: 'vanchuyen', name: 'Vận chuyển' },
@@ -452,7 +452,7 @@ document.getElementById('pinForm').addEventListener('submit', async ev => {
 });
 document.getElementById('refresh').onclick = reload;
 render();
-if (PIN) reload(); else showGate('');
+PIN = PIN || 'open'; reload(); // đã bỏ mã PIN: mở là xem ngay
 setInterval(() => { if (document.visibilityState === 'visible') reload(); }, 5 * 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reload(); });
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
